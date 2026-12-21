@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bcparks-watcher",
+  "main": "custom-worker.ts",
+  "compatibility_date": "2026-12-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": true,
+  "upload_source_maps": true,
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "HOSTING": "cloudflare"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  }
+}

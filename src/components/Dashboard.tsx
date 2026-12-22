@@ -35,6 +35,7 @@ type PublicConfig = {
   }>;
   /** True when this deploy runs on Vercel (BC Parks often blocks that egress). */
   bcParksEgressBlocked?: boolean;
+  hosting?: "local" | "vercel" | "cloudflare";
 };
 
 function formatCheckedAt(iso: string): string {
@@ -187,8 +188,8 @@ const DEFAULT_PARTY: PartySettings = {
 };
 
 const DEFAULT_DATES: DateSettings = {
-  startDate: "2026-07-29",
-  endDate: "2026-09-08",
+  startDate: "2027-07-02",
+  endDate: "2027-07-05",
 };
 
 const DEFAULT_NIGHTS: DayOfWeek[] = ["friday", "saturday"];
@@ -795,10 +796,11 @@ export function Dashboard() {
 
     fetch("/api/config")
       .then((response) => response.json())
-      .then((data: PublicConfig) => {
+      .then((data: unknown) => {
         if (cancelled) return;
+        const configData = data as PublicConfig;
         const saved = readSavedFilters();
-        const available = data.parks.map((park) => park.shortName);
+        const available = configData.parks.map((park) => park.shortName);
         const availableSet = new Set(available);
 
         const parks = new Set(
@@ -812,12 +814,12 @@ export function Dashboard() {
 
         const nextParty = saved?.party
           ? {
-              partySize: saved.party.partySize || data.partySize,
-              tents: saved.party.tents || data.tents,
+              partySize: saved.party.partySize || configData.partySize,
+              tents: saved.party.tents || configData.tents,
             }
-          : partyFromConfig(data);
+          : partyFromConfig(configData);
 
-        const configDates = datesFromConfig(data);
+        const configDates = datesFromConfig(configData);
         const today = todayIsoLocal();
         let nextDates = saved?.dates
           ? {
@@ -838,7 +840,7 @@ export function Dashboard() {
         const nextNights =
           savedNights.length > 0 && areNightsContiguous(savedNights)
             ? orderContiguousNights(savedNights)
-            : nightsFromConfig(data);
+            : nightsFromConfig(configData);
 
         if (typeof saved?.autoRefresh === "boolean") {
           setAutoRefresh(saved.autoRefresh);
@@ -851,9 +853,9 @@ export function Dashboard() {
         const nextExcludeDoubles =
           typeof saved?.excludeDoubles === "boolean"
             ? saved.excludeDoubles
-            : Boolean(data.excludeDoubleSites);
+            : Boolean(configData.excludeDoubleSites);
 
-        setConfig(data);
+        setConfig(configData);
         setSelectedParks(parks);
         setParty(nextParty);
         setDates(nextDates);
@@ -1345,8 +1347,10 @@ export function Dashboard() {
 
       {config?.bcParksEgressBlocked ? (
         <div className="banner error">
-          BC Parks is blocking this Vercel server&apos;s IP (Azure Front Door
-          403). Hosting the UI here is fine — run searches with{" "}
+          BC Parks is blocking this{" "}
+          {config.hosting === "cloudflare" ? "Cloudflare" : "hosted"}{" "}
+          server&apos;s IP (Azure Front Door 403). Point the Worker at a
+          residential relay (<code>BCPARKS_RELAY_URL</code>) or run searches with{" "}
           <code>npm run dev</code> locally.
         </div>
       ) : null}

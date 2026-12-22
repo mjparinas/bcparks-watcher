@@ -134,14 +134,22 @@ export function applyPartyOverrides(
   };
 }
 
-/** Apply search-window overrides; default start is always "today" in Vancouver. */
+/**
+ * Apply search-window overrides.
+ * Default start is the configured startDate, bumped forward to today in Vancouver
+ * when that configured date is already in the past.
+ */
 export function applyDateOverrides(
   config: WatcherConfig,
   overrides?: DateOverrides,
 ): WatcherConfig {
+  const today = todayInHomeTimezone();
   let startDate = isIsoDate(overrides?.startDate)
     ? overrides!.startDate!
-    : todayInHomeTimezone();
+    : config.startDate;
+  if (!isIsoDate(overrides?.startDate) && startDate < today) {
+    startDate = today;
+  }
   let endDate = isIsoDate(overrides?.endDate)
     ? overrides!.endDate!
     : config.endDate;
@@ -226,10 +234,10 @@ export const watcherConfig: WatcherConfig = {
   excludeTollRoads: true,
   excludeDoubleSites: false,
 
-  // Default window: today → day school starts (refreshed at request time)
-  startDate: "2026-07-29",
-  endDate: "2026-09-08",
-  endDateLabel: "BC school start (Tue Sep 8, 2026)",
+  // Default window: Fri Jul 2 → Sun Jul 4, 2027 (endDate exclusive)
+  startDate: "2027-07-02",
+  endDate: "2027-07-05",
+  endDateLabel: "July 4, 2027",
 
   // Arrive Friday, stay Fri/Sat nights, leave Sunday
   nights: ["friday", "saturday"],

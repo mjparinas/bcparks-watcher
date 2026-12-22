@@ -18,7 +18,7 @@ Human-facing setup lives in [`README.md`](README.md).
 - Dev: **http://localhost:3456** (`npm run dev` / nodemon).
 - Mainland frontcountry only, ≤ ~3 hours, **no ferry / no toll**.
 - Default stay: contiguous nights (UI chips; default **Fri+Sat** → leave Sunday).
-- Default window: today (America/Vancouver) → BC school start (`endDate` exclusive, currently `2026-09-08`).
+- Default window: **Fri Jul 2 → Sun Jul 4, 2027** (`startDate` `2027-07-02`, exclusive `endDate` `2027-07-05`). If the configured start is already past, it bumps forward to today (America/Vancouver).
 - Default party: **4 people, 1 tent** (only API-relevant fields).
 - A **hit** = one campsite online-reservable for **every** selected night (`processedAvailability === 0`). Code `3` (often FCFS) is never a hit.
 - UI: `localStorage` filters, sticky results, site labels (e.g. `B59`), **more** for remaining sites, sort date/distance, **Gone** flash, browser alerts + optional webhook.
@@ -63,7 +63,7 @@ Browser Dashboard
 | `GET /api/availability/stream` | SSE progressive check (primary UI) |
 | `GET /api/availability/more` | Remaining sites after cap |
 | `GET /api/availability` | Full JSON check |
-| `GET /api/cron` | Vercel Cron / schedulers |
+| `GET /api/cron` | Cloudflare Cron / Vercel Cron / schedulers |
 | `GET /api/parks?q=` | Park ID search |
 | `GET /api/config` | Public config for dashboard |
 
@@ -73,6 +73,9 @@ Browser Dashboard
 
 - **No published rate limits.** Azure Front Door / WAF. Custom bot UAs → **403**. Bursts → **429** or HTML blocks.
 - **Vercel / cloud egress:** Azure Front Door often **403s datacenter IPs** even with a Chrome-like UA. Local/residential Next.js works; production on Vercel typically cannot reach camping.bcparks.ca. Fail fast on 403 (don’t retry into the 120s `maxDuration`). Dashboard shows `bcParksEgressBlocked` when `VERCEL` is set.
+- **Cloudflare:** OpenNext (`@opennextjs/cloudflare`) on Workers. Needs `nodejs_compat`, Next.js ≥ 16.5.2, and a **Workers Paid** plan (Free: 10 ms CPU, 50 subrequests, 0 cron triggers). SSE has no wall-clock cap while the client stays connected. Cron is `custom-worker.ts` + `triggers.crons` every 5 minutes. Set `HOSTING=cloudflare` (wrangler vars). Secrets: `NOTIFY_WEBHOOK_URL`, `CRON_SECRET`.
+- **Cloudflare / datacenter 403:** Azure WAF blocks Workers egress even with a Chrome UA, cookies, or Browser Run. Set `BCPARKS_RELAY_URL` + `BCPARKS_RELAY_SECRET` to a residential relay (`npm run relay`, allowlisted to camping.bcparks.ca). Dashboard shows `bcParksEgressBlocked` on hosted deploys with no relay.
+- **Workers isolate state:** module-level in-flight promises cannot be awaited from a later request. `getJson` drops orphaned inflight entries and starts a fresh fetch.
 - Use **Chrome-like UA** + `Origin` / `Referer` to camping.bcparks.ca (`client.ts`).
 - Codes: `0` open, `1` booked, `3` not online-reservable (FCFS), `5` closed/out of season.
 - Site **labels** from `GET /api/resourceLocation/resources?resourceLocationId=…` → `localizedValues[0].name`. Map availability only has numeric `resourceId`s.
@@ -93,7 +96,7 @@ Browser Dashboard
 | `MAX_VERIFY_SITES` | 4 | Cap; UI **more** loads rest |
 | Map strategy | **One walk per park** for From→Until, slice weekends in memory | Avoids park×weekend map walks |
 | Resource names | 6h cache | Names don’t change when sites book |
-| `pollIntervalMinutes` | 5 | Auto + Vercel cron |
+| `pollIntervalMinutes` | 5 | Auto + Cloudflare / Vercel cron |
 
 Do **not** reintroduce a long cross-search availability TTL (e.g. 45s+) without a fresh-search bypass — it made re-Search look like a no-op.
 
@@ -128,7 +131,8 @@ Pacing is tuned for **personal** use. Public multi-user would need a shared shor
 - Lookup: `npm run lookup -- "garibaldi"` or `GET /api/parks?q=`
 - `nights` must be contiguous (wrap OK). Arrive ≥ `startDate`, depart before exclusive `endDate`.
 - `excludeDoubleSites` is the server default for the **Hide doubles** chip; the UI's saved value wins once set.
-- Env: `NOTIFY_WEBHOOK_URL`, `CRON_SECRET` (see `.env.example`)
+- Env: `NOTIFY_WEBHOOK_URL`, `CRON_SECRET`, `BCPARKS_RELAY_URL`, `BCPARKS_RELAY_SECRET` (see `.env.example`); Cloudflare also uses `HOSTING=cloudflare`
+- Deploy: `npm run deploy` (OpenNext + Wrangler). Preview Workers runtime with `npm run preview`.
 
 ---
 

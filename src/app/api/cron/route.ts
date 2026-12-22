@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 /**
- * Periodic check endpoint for Vercel Cron / external schedulers.
+ * Periodic check endpoint for Cloudflare Cron Triggers, Vercel Cron, or external schedulers.
  * Protect with CRON_SECRET when deployed.
  */
 export async function GET(request: NextRequest) {

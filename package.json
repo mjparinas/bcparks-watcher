@@ -34,5 +34,11 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "wrangler": "^4.176.0"
+  },
+  "overrides": {
+    "terser": "5.51.4",
+    "nodemon": {
+      "minimatch": "11.0.21"
+    }
   }
 }

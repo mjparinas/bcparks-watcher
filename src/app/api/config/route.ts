@@ -4,6 +4,7 @@ import {
   getActiveParks,
   watcherConfig,
 } from "@/config/watcher.config";
+import { bcParksEgressLikelyBlocked, hostingTarget } from "@/lib/hosting";
 
 export const dynamic = "force-dynamic";
 
@@ -16,9 +17,6 @@ export async function GET() {
     rootMapId: park.rootMapId,
     driveMinutesFromHome: park.driveMinutesFromHome,
   }));
-
-  const onVercel =
-    process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
 
   return NextResponse.json({
     homeBase: config.homeBase,
@@ -34,10 +32,11 @@ export async function GET() {
     partySize: config.partySize,
     tents: config.party.tents,
     parks,
+    hosting: hostingTarget(),
     /**
      * BC Parks Azure Front Door often 403s Vercel/datacenter egress.
      * Searches work from local/residential IPs; the hosted UI alone is not enough.
      */
-    bcParksEgressBlocked: onVercel,
+    bcParksEgressBlocked: bcParksEgressLikelyBlocked(),
   });
 }

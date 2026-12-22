@@ -1,3 +1,4 @@
+import { isCloudflareRuntime, isVercelRuntime } from "../hosting";
 import {
   AVAILABILITY_OPEN,
   BCPARKS_BASE,
@@ -21,15 +22,13 @@ const MAX_ATTEMPTS = 5;
 /** 403 from Azure Front Door rarely clears mid-request — don't burn the function budget. */
 const MAX_403_ATTEMPTS = 2;
 
-function isVercelRuntime(): boolean {
-  return process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
-}
-
 function blockErrorMessage(status: number, url: string): string {
   if (status === 403) {
     const hostHint = isVercelRuntime()
       ? " Vercel egress IPs are often blocked; run locally for searches."
-      : " Cloud/datacenter IPs are often blocked; residential egress usually works.";
+      : isCloudflareRuntime()
+        ? " Cloudflare egress IPs may be treated as datacenter traffic by Azure Front Door."
+        : " Cloud/datacenter IPs are often blocked; residential egress usually works.";
     return `BC Parks API 403 (WAF blocked) for ${url}.${hostHint}`;
   }
   return `BC Parks API ${status} for ${url}`;
@@ -171,9 +170,31 @@ function retryDelayMs(
   return 400 * 2 ** (attempt - 1) + Math.floor(Math.random() * 200);
 }
 
+function relayTarget(url: string): { href: string; headers: HeadersInit } | null {
+  const base = process.env.BCPARKS_RELAY_URL?.replace(/\/$/, "");
+  if (!base) return null;
+
+  const headers: Record<string, string> = {};
+  const secret = process.env.BCPARKS_RELAY_SECRET;
+  if (secret) headers.Authorization = `Bearer ${secret}`;
+
+  return {
+    href: `${base}/fetch?url=${encodeURIComponent(url)}`,
+    headers,
+  };
+}
+
 async function pacedFetch(url: string): Promise<Response> {
   await acquirePaceSlot();
   try {
+    const relay = relayTarget(url);
+    if (relay) {
+      return await fetch(relay.href, {
+        headers: relay.headers,
+        cache: "no-store",
+      });
+    }
+
     return await fetch(url, {
       headers: DEFAULT_HEADERS,
       cache: "no-store",
@@ -226,6 +247,13 @@ async function fetchJsonWithRetry<T>(url: string): Promise<T> {
   throw lastError ?? new Error(`BC Parks API failed for ${url}`);
 }
 
+function isOrphanedPromiseError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.includes("promise was created by a request that has since ended")
+  );
+}
+
 async function getJson<T>(url: string): Promise<T> {
   const cached = responseCache.get(url);
   if (cached && cached.expires > Date.now()) {
@@ -234,7 +262,18 @@ async function getJson<T>(url: string): Promise<T> {
   if (cached) responseCache.delete(url);
 
   const existing = inflightGets.get(url);
-  if (existing) return existing as Promise<T>;
+  if (existing) {
+    try {
+      return (await existing) as T;
+    } catch (error) {
+      // Workers isolates reuse module state across requests. A cancelled
+      // caller can leave a pending promise that later requests cannot await.
+      if (!isOrphanedPromiseError(error)) throw error;
+      if (inflightGets.get(url) === existing) {
+        inflightGets.delete(url);
+      }
+    }
+  }
 
   const request = fetchJsonWithRetry<T>(url)
     .then((data) => {
